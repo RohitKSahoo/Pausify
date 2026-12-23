@@ -67,6 +67,8 @@ fun Modifier.gradientRippleBackground(
             
             baseColor = rippleColor
             progress.snapTo(0f)
+            // Clear stale press origin so programmatic state changes ripple from center.
+            lastPressPosition = Offset.Unspecified
         }
     }
 

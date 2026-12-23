@@ -7,8 +7,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Mic
@@ -36,10 +38,12 @@ fun VoiceEnrollmentScreen(
     speakerVerifier: SpeakerVerifier,
     onBack: () -> Unit
 ) {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val enrollmentManager = remember { VoiceEnrollmentManager(context, speakerVerifier) }
     val status by enrollmentManager.status.collectAsState()
     val progress by enrollmentManager.progress.collectAsState()
+    val voiceEnergy by enrollmentManager.voiceEnergy.collectAsState()
+    val chunkCount by enrollmentManager.chunkCount.collectAsState()
 
     // Sentences to read
     val sentences = remember {
@@ -77,6 +81,8 @@ fun VoiceEnrollmentScreen(
         label = "pulse"
     )
 
+    val reactiveEnergyScale = (voiceEnergy / 1000f).coerceIn(0f, 0.4f)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -90,6 +96,7 @@ fun VoiceEnrollmentScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Top
@@ -107,14 +114,14 @@ fun VoiceEnrollmentScreen(
             Spacer(Modifier.height(8.dp))
             
             Text(
-                "Establish your unique voice signature for precision filtering.",
+                "Establish your unique voice signature so media only pauses for your voice.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextDisabled,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 32.dp)
             )
 
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.height(36.dp))
 
             // Pulse Animation Box
             Box(
@@ -124,8 +131,8 @@ fun VoiceEnrollmentScreen(
                 if (status is VoiceEnrollmentManager.EnrollmentStatus.Recording) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawCircle(
-                            color = PausifyRed.copy(alpha = 0.2f),
-                            radius = (size.minDimension / 2) * pulseScale,
+                            color = PausifyRed.copy(alpha = 0.25f),
+                            radius = (size.minDimension / 2) * (pulseScale + reactiveEnergyScale),
                             style = Stroke(width = 2.dp.toPx())
                         )
                     }
@@ -149,7 +156,7 @@ fun VoiceEnrollmentScreen(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (status is VoiceEnrollmentManager.EnrollmentStatus.Recording) Icons.Default.Stop else Icons.Default.Mic,
-                            contentDescription = null,
+                            contentDescription = if (status is VoiceEnrollmentManager.EnrollmentStatus.Recording) "Stop recording" else "Start recording",
                             tint = Color.White,
                             modifier = Modifier.size(40.dp)
                         )
@@ -157,7 +164,19 @@ fun VoiceEnrollmentScreen(
                 }
             }
 
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(28.dp))
+
+            // Real-time live status indicator when recording
+            if (status is VoiceEnrollmentManager.EnrollmentStatus.Recording) {
+                Text(
+                    "Voice samples captured: $chunkCount / 3 minimum",
+                    color = if (chunkCount >= 3) Color.Green else Color(0xFFFFB74D),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp
+                )
+                Spacer(Modifier.height(16.dp))
+            }
 
             // Reading Prompt Card
             AnimatedVisibility(
@@ -197,12 +216,12 @@ fun VoiceEnrollmentScreen(
             }
 
             if (status !is VoiceEnrollmentManager.EnrollmentStatus.Recording) {
-                Spacer(Modifier.height(32.dp))
+                Spacer(Modifier.height(24.dp))
                 // Status Message
                 val statusText = when (status) {
                     is VoiceEnrollmentManager.EnrollmentStatus.Idle -> "READY TO INITIALIZE"
-                    is VoiceEnrollmentManager.EnrollmentStatus.Processing -> "SYNTHESIZING SIGNATURE..."
-                    is VoiceEnrollmentManager.EnrollmentStatus.Success -> "ENROLLMENT COMPLETE"
+                    is VoiceEnrollmentManager.EnrollmentStatus.Processing -> "SYNTHESIZING SIGNATURE & TESTING QUALITY..."
+                    is VoiceEnrollmentManager.EnrollmentStatus.Success -> "ENROLLMENT COMPLETE (VOICEPRINT ACTIVE)"
                     is VoiceEnrollmentManager.EnrollmentStatus.Error -> (status as VoiceEnrollmentManager.EnrollmentStatus.Error).message
                     else -> ""
                 }
@@ -217,7 +236,7 @@ fun VoiceEnrollmentScreen(
                     statusText,
                     color = statusColor,
                     style = MaterialTheme.typography.labelLarge,
-                    letterSpacing = 1.5.sp,
+                    letterSpacing = 1.2.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
@@ -236,7 +255,7 @@ fun VoiceEnrollmentScreen(
                 )
             }
 
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(32.dp))
 
             if (status is VoiceEnrollmentManager.EnrollmentStatus.Success) {
                 Button(
@@ -252,7 +271,7 @@ fun VoiceEnrollmentScreen(
 
             if (status is VoiceEnrollmentManager.EnrollmentStatus.Error || status is VoiceEnrollmentManager.EnrollmentStatus.Idle) {
                  Text(
-                    "Speak clearly at a normal volume. Reading the prompts helps the system recognize your voice faster.",
+                    "Speak clearly in your normal speaking tone. Reading the prompted sentences creates a consistent voice signature.",
                     color = TextDisabled,
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center,

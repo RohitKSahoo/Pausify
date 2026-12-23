@@ -3,105 +3,104 @@ package com.rohit.voicepause.audio
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * High-performance audio capture for real-time voice activity detection
- * 
- * Captures 16kHz mono PCM audio in 20ms frames optimized for WebRTC VAD processing.
- * Handles proper AudioRecord lifecycle and provides frame-based audio data.
+ * High-performance audio capture for real-time voice activity detection.
+ *
+ * Captures 16kHz mono PCM audio in 20ms frames using VOICE_RECOGNITION source
+ * and monotonic timestamps.
  */
 class AudioCapture {
-    
+
     companion object {
         private const val TAG = "AudioCapture"
-        
-        // Audio configuration optimized for VAD
+
         const val SAMPLE_RATE = 16000
         const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
         const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
         const val FRAME_DURATION_MS = 20
-        
-        // Calculate frame size: 16kHz * 20ms = 320 samples
+
+        // 16kHz * 20ms = 320 samples (640 bytes)
         const val FRAME_SIZE_SAMPLES = (SAMPLE_RATE * FRAME_DURATION_MS) / 1000
-        const val FRAME_SIZE_BYTES = FRAME_SIZE_SAMPLES * 2 // 16-bit = 2 bytes per sample
+        const val FRAME_SIZE_BYTES = FRAME_SIZE_SAMPLES * 2
+
+        private const val ZERO_READ_SLEEP_MS = 5L
+        private const val MAX_CONSECUTIVE_ZERO_READS = 200 // ~1s stalled HAL
     }
-    
+
     interface AudioFrameListener {
-        /**
-         * Called when a new audio frame is available
-         * @param audioFrame PCM 16-bit audio samples (320 samples for 20ms at 16kHz)
-         * @param timestamp System timestamp when frame was captured
-         */
         fun onAudioFrame(audioFrame: ShortArray, timestamp: Long)
-        
-        /**
-         * Called when audio capture encounters an error
-         * @param error Error description
-         */
         fun onCaptureError(error: String)
     }
-    
+
+    @Volatile
     private var audioRecord: AudioRecord? = null
     private var captureThread: Thread? = null
     private val isCapturing = AtomicBoolean(false)
+    @Volatile
     private var frameListener: AudioFrameListener? = null
-    
-    private val audioBuffer = ShortArray(FRAME_SIZE_SAMPLES)
     private var bufferSizeBytes = 0
-    
-    /**
-     * Initialize audio capture with the specified listener
-     * 
-     * @param listener Callback for audio frames and errors
-     * @return true if initialization successful
-     */
+
     fun initialize(listener: AudioFrameListener): Boolean {
         if (isCapturing.get()) {
             Log.w(TAG, "Audio capture already running")
             return false
         }
-        
+
+        // Prevent leaking native AudioRecord handles on re-initialization / retry.
+        cleanup()
         frameListener = listener
-        
+
         try {
-            // Calculate minimum buffer size
             val minBufferSize = AudioRecord.getMinBufferSize(
                 SAMPLE_RATE,
                 CHANNEL_CONFIG,
                 AUDIO_FORMAT
             )
-            
+
             if (minBufferSize == AudioRecord.ERROR_BAD_VALUE || minBufferSize == AudioRecord.ERROR) {
                 Log.e(TAG, "Invalid audio configuration")
                 frameListener?.onCaptureError("Invalid audio configuration")
                 return false
             }
-            
-            // Use buffer size that's at least 4x our frame size for smooth capture
+
             bufferSizeBytes = maxOf(minBufferSize, FRAME_SIZE_BYTES * 4)
-            
-            // Create AudioRecord instance
-            audioRecord = AudioRecord(
-                MediaRecorder.AudioSource.MIC,
+
+            var record = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
                 SAMPLE_RATE,
                 CHANNEL_CONFIG,
                 AUDIO_FORMAT,
                 bufferSizeBytes
             )
-            
-            // Verify AudioRecord was created successfully
-            if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
+
+            // Fallback to MIC only if VOICE_RECOGNITION fails to initialize on exotic hardware.
+            if (record.state != AudioRecord.STATE_INITIALIZED) {
+                record.release()
+                Log.w(TAG, "VOICE_RECOGNITION init failed, falling back to MIC")
+                record = AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    SAMPLE_RATE,
+                    CHANNEL_CONFIG,
+                    AUDIO_FORMAT,
+                    bufferSizeBytes
+                )
+            }
+
+            if (record.state != AudioRecord.STATE_INITIALIZED) {
+                record.release()
                 Log.e(TAG, "AudioRecord initialization failed")
                 frameListener?.onCaptureError("AudioRecord initialization failed")
-                cleanup()
                 return false
             }
-            
+
+            audioRecord = record
             Log.d(TAG, "AudioCapture initialized: ${SAMPLE_RATE}Hz, buffer=${bufferSizeBytes}bytes")
             return true
-            
         } catch (e: SecurityException) {
             Log.e(TAG, "Microphone permission denied", e)
             frameListener?.onCaptureError("Microphone permission denied")
@@ -114,67 +113,60 @@ class AudioCapture {
             return false
         }
     }
-    
-    /**
-     * Start audio capture
-     * 
-     * @return true if capture started successfully
-     */
+
     fun startCapture(): Boolean {
-        if (audioRecord == null) {
+        val record = audioRecord
+        if (record == null) {
             Log.e(TAG, "AudioRecord not initialized")
             frameListener?.onCaptureError("AudioRecord not initialized")
             return false
         }
-        
+
         if (isCapturing.get()) {
             Log.w(TAG, "Audio capture already running")
             return true
         }
-        
-        try {
-            audioRecord?.startRecording()
 
-            if (audioRecord?.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+        return try {
+            record.startRecording()
+
+            if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
                 Log.e(TAG, "Failed to start audio recording")
                 frameListener?.onCaptureError("Failed to start audio recording")
-                return false
+                false
+            } else {
+                isCapturing.set(true)
+                captureThread = Thread(::captureLoop, "AudioCaptureThread").apply {
+                    start()
+                }
+                Log.d(TAG, "Audio capture started")
+                true
             }
-            
-            isCapturing.set(true)
-            
-            // Start capture thread
-            captureThread = Thread(::captureLoop, "AudioCaptureThread").apply {
-                priority = Thread.MAX_PRIORITY // High priority for real-time audio
-                start()
-            }
-            
-            Log.d(TAG, "Audio capture started")
-            return true
-            
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start audio capture", e)
             frameListener?.onCaptureError("Failed to start capture: ${e.message}")
             isCapturing.set(false)
-            return false
+            false
         }
     }
-    
-    /**
-     * Stop audio capture
-     */
+
     fun stopCapture() {
-        if (!isCapturing.get()) {
+        if (!isCapturing.getAndSet(false)) {
             return
         }
-        
+
         Log.d(TAG, "Stopping audio capture")
-        isCapturing.set(false)
-        
-        // Wait for capture thread to finish
+
+        // Stop AudioRecord BEFORE joining so any blocked native read() returns promptly.
+        try {
+            audioRecord?.stop()
+        } catch (e: Exception) {
+            Log.w(TAG, "Error stopping AudioRecord", e)
+        }
+
         captureThread?.let { thread ->
             try {
-                thread.join(1000) // Wait up to 1 second
+                thread.join(1_000L)
                 if (thread.isAlive) {
                     Log.w(TAG, "Capture thread did not stop gracefully")
                     thread.interrupt()
@@ -185,62 +177,53 @@ class AudioCapture {
             }
         }
         captureThread = null
-        
-        // Stop AudioRecord
-        try {
-            audioRecord?.stop()
-        } catch (e: Exception) {
-            Log.w(TAG, "Error stopping AudioRecord", e)
-        }
-        
+
         Log.d(TAG, "Audio capture stopped")
     }
-    
-    /**
-     * Release all resources
-     */
+
     fun release() {
         stopCapture()
         cleanup()
         frameListener = null
         Log.d(TAG, "AudioCapture released")
     }
-    
-    /**
-     * Check if currently capturing audio
-     */
+
     fun isCapturing(): Boolean = isCapturing.get()
-    
-    /**
-     * Main capture loop - runs in dedicated thread
-     */
+
     private fun captureLoop() {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
         Log.d(TAG, "Audio capture loop started")
-        
-        val tempBuffer = ShortArray(FRAME_SIZE_SAMPLES * 2) // Larger temp buffer
+
+        val tempBuffer = ShortArray(FRAME_SIZE_SAMPLES * 2)
         var samplesInBuffer = 0
-        
+        var consecutiveZeroReads = 0
+        var lastEmittedTimestamp = 0L
+
         try {
             while (isCapturing.get()) {
-                val audioRecord = this.audioRecord ?: break
-                
-                // Read audio data
-                val samplesRead = audioRecord.read(
-                    tempBuffer, 
-                    samplesInBuffer, 
+                val record = audioRecord ?: break
+
+                val samplesRead = record.read(
+                    tempBuffer,
+                    samplesInBuffer,
                     tempBuffer.size - samplesInBuffer
                 )
-                
+
                 when {
                     samplesRead > 0 -> {
+                        consecutiveZeroReads = 0
                         samplesInBuffer += samplesRead
-                        
-                        // Process complete frames
+                        val now = SystemClock.elapsedRealtime()
+                        val framesReady = samplesInBuffer / FRAME_SIZE_SAMPLES
+                        // Spread timestamps across a multi-frame read burst so FSM duration math stays accurate.
+                        var frameTimestamp = maxOf(
+                            lastEmittedTimestamp + FRAME_DURATION_MS,
+                            now - (framesReady - 1L).coerceAtLeast(0L) * FRAME_DURATION_MS
+                        )
+
                         while (samplesInBuffer >= FRAME_SIZE_SAMPLES) {
-                            // Copy frame to output buffer
-                            System.arraycopy(tempBuffer, 0, audioBuffer, 0, FRAME_SIZE_SAMPLES)
-                            
-                            // Shift remaining samples to beginning of buffer
+                            val frame = tempBuffer.copyOfRange(0, FRAME_SIZE_SAMPLES)
+
                             val remainingSamples = samplesInBuffer - FRAME_SIZE_SAMPLES
                             if (remainingSamples > 0) {
                                 System.arraycopy(
@@ -250,35 +233,43 @@ class AudioCapture {
                                 )
                             }
                             samplesInBuffer = remainingSamples
-                            
-                            // Deliver frame to listener
-                            frameListener?.onAudioFrame(audioBuffer.clone(), System.currentTimeMillis())
+
+                            lastEmittedTimestamp = frameTimestamp
+                            frameListener?.onAudioFrame(frame, frameTimestamp)
+                            frameTimestamp += FRAME_DURATION_MS
                         }
                     }
-                    
+
                     samplesRead == AudioRecord.ERROR_INVALID_OPERATION -> {
-                        Log.e(TAG, "AudioRecord invalid operation")
-                        frameListener?.onCaptureError("AudioRecord invalid operation")
+                        if (isCapturing.get()) {
+                            Log.e(TAG, "AudioRecord invalid operation")
+                            frameListener?.onCaptureError("AudioRecord invalid operation")
+                        }
                         break
                     }
-                    
+
                     samplesRead == AudioRecord.ERROR_BAD_VALUE -> {
                         Log.e(TAG, "AudioRecord bad value")
                         frameListener?.onCaptureError("AudioRecord bad value")
                         break
                     }
-                    
+
                     samplesRead == AudioRecord.ERROR_DEAD_OBJECT -> {
                         Log.e(TAG, "AudioRecord dead object")
                         frameListener?.onCaptureError("AudioRecord dead object")
                         break
                     }
-                    
+
                     samplesRead == 0 -> {
-                        // No data available, brief pause to avoid busy waiting
-                        Thread.sleep(1)
+                        consecutiveZeroReads++
+                        if (consecutiveZeroReads >= MAX_CONSECUTIVE_ZERO_READS) {
+                            Log.e(TAG, "AudioRecord stalled returning 0 samples")
+                            frameListener?.onCaptureError("Microphone stream stalled")
+                            break
+                        }
+                        Thread.sleep(ZERO_READ_SLEEP_MS)
                     }
-                    
+
                     else -> {
                         Log.w(TAG, "Unexpected AudioRecord.read() result: $samplesRead")
                     }
@@ -287,22 +278,22 @@ class AudioCapture {
         } catch (e: InterruptedException) {
             Log.d(TAG, "Capture loop interrupted")
         } catch (e: Exception) {
-            Log.e(TAG, "Error in capture loop", e)
-            frameListener?.onCaptureError("Capture loop error: ${e.message}")
+            if (isCapturing.get()) {
+                Log.e(TAG, "Error in capture loop", e)
+                frameListener?.onCaptureError("Capture loop error: ${e.message}")
+            }
         }
-        
+
         Log.d(TAG, "Audio capture loop ended")
     }
-    
-    /**
-     * Clean up AudioRecord resources
-     */
+
     private fun cleanup() {
+        val record = audioRecord
+        audioRecord = null
         try {
-            audioRecord?.release()
+            record?.release()
         } catch (e: Exception) {
             Log.w(TAG, "Error releasing AudioRecord", e)
         }
-        audioRecord = null
     }
 }
