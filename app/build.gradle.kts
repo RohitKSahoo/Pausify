@@ -7,7 +7,6 @@ plugins {
 android {
     namespace = "com.rohit.voicepause"
     compileSdk = 35
-    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "com.rohit.voicepause"
@@ -21,18 +20,12 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
         }
-
-        externalNativeBuild {
-            cmake {
-                cppFlags += "-std=c++17"
-                arguments += "-DANDROID_STL=c++_shared"
-            }
-        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -48,13 +41,7 @@ android {
 
     buildFeatures {
         compose = true
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
-        }
+        buildConfig = true
     }
 
     androidResources {
@@ -64,7 +51,7 @@ android {
 
     packaging {
         jniLibs {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
     }
 
@@ -83,15 +70,15 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
-    implementation(libs.compose.runtime)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.navigation.compose)
     implementation(libs.compose.icons.extended)
 
+    // Real WebRTC GMM VAD
+    implementation(libs.android.vad.webrtc)
+
     // ML / TFLite
-    implementation("org.tensorflow:tensorflow-lite-task-audio:0.4.4")
-    implementation("org.tensorflow:tensorflow-lite-gpu-delegate-plugin:0.4.4")
-    implementation("org.tensorflow:tensorflow-lite-support:0.4.4")
+    implementation(libs.tflite.task.audio)
+    implementation(libs.tflite.support)
 
     // ONNX Runtime for Speaker Verification
     implementation(libs.onnxruntime.android)

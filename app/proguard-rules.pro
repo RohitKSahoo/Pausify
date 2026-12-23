@@ -12,10 +12,20 @@
 #   public *;
 #}
 
+# Keep WebRTC VAD JNI bindings
+-keep class com.konovalov.vad.webrtc.** { *; }
+
+# Keep ONNX Runtime JNI bindings and native interfaces
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+
+# Keep TensorFlow Lite and Task Library models & JNI
+-keep class org.tensorflow.lite.** { *; }
+-dontwarn org.tensorflow.lite.**
+
+# Preserve enum names persisted via SharedPreferences (AudioProfile.valueOf)
+-keepclassmembers enum com.rohit.voicepause.audio.AudioProfile { *; }
+
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+-keepattributes SourceFile,LineNumberTable

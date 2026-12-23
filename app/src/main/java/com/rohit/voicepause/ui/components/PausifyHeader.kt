@@ -2,11 +2,19 @@ package com.rohit.voicepause.ui.components
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material3.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -20,10 +28,13 @@ import com.rohit.voicepause.ui.theme.PausifyRed
 @Composable
 fun PausifyHeader(
     title: String = "PAUSIFY",
-    showIcon: Boolean = true,
-    navigationIcon: ImageVector = Icons.Default.Menu,
-    onNavigationClick: (() -> Unit)? = null
+    showIcon: Boolean = false,
+    navigationIcon: ImageVector? = null,
+    onNavigationClick: (() -> Unit)? = null,
+    onIconClick: (() -> Unit)? = null
 ) {
+    val resolvedNavIcon = navigationIcon ?: if (onNavigationClick != null) Icons.Default.Menu else null
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -41,13 +52,15 @@ fun PausifyHeader(
                 )
             } else Modifier
         ) {
-            Icon(
-                navigationIcon,
-                contentDescription = null,
-                tint = PausifyRed,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(8.dp))
+            if (resolvedNavIcon != null) {
+                Icon(
+                    resolvedNavIcon,
+                    contentDescription = if (onNavigationClick != null) "Navigate back" else null,
+                    tint = PausifyRed,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+            }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
@@ -55,13 +68,19 @@ fun PausifyHeader(
                 letterSpacing = 2.sp
             )
         }
-        
-        if (showIcon) {
+
+        if (showIcon && onIconClick != null) {
             Icon(
                 Icons.Default.Notifications,
-                contentDescription = null,
+                contentDescription = "Notifications",
                 tint = Color.White,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier
+                    .size(20.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onIconClick
+                    )
             )
         }
     }

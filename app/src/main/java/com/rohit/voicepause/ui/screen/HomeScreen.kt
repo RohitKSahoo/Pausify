@@ -1,36 +1,62 @@
 package com.rohit.voicepause.ui.screen
 
+import android.content.Context
 import android.media.AudioManager
-import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.rohit.voicepause.Settings
 import com.rohit.voicepause.audio.AudioProfile
-import com.rohit.voicepause.ui.components.*
-import com.rohit.voicepause.ui.theme.*
+import com.rohit.voicepause.ui.components.ScrambledText
+import com.rohit.voicepause.ui.components.VisualizerStyle
+import com.rohit.voicepause.ui.components.VolumetricSphere
+import com.rohit.voicepause.ui.components.gradientRippleBackground
+import com.rohit.voicepause.ui.theme.BackgroundDark
+import com.rohit.voicepause.ui.theme.CardBackground
+import com.rohit.voicepause.ui.theme.PausifyRed
+import com.rohit.voicepause.ui.theme.TextDisabled
+import com.rohit.voicepause.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
-import java.util.Locale
 
 @Composable
 fun HomeScreen(
@@ -38,63 +64,42 @@ fun HomeScreen(
     onToggleService: () -> Unit
 ) {
     val context = LocalContext.current
-    val audioManager = remember { context.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager }
-    
-    var serviceActive by remember { mutableStateOf(isRunning) }
+    val audioManager = remember {
+        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+    val settingsVersion by Settings.settingsVersion.collectAsState()
+    val selectedProfile = remember(settingsVersion) { Settings.getSelectedProfile(context) }
+    val visualizerStyle = remember(settingsVersion) {
+        VisualizerStyle.fromId(Settings.getVisualizerStyle(context))
+    }
+
     var isMusicPlaying by remember { mutableStateOf(false) }
-    var selectedProfile by remember { mutableStateOf(Settings.getSelectedProfile(context)) }
 
-    // Timer state - no longer used but kept for LaunchedEffect scope
-    var startTime by remember { mutableLongStateOf(0L) }
-    var currentTime by remember { mutableLongStateOf(0L) }
-
+    // Poll music playback lightly only while monitoring is active.
     LaunchedEffect(isRunning) {
-        serviceActive = isRunning
-    }
-
-    LaunchedEffect(Unit) {
+        if (!isRunning) {
+            isMusicPlaying = false
+            return@LaunchedEffect
+        }
         while (true) {
-            val actualRunning = Settings.isServiceRunning(context)
-            if (serviceActive != actualRunning) {
-                serviceActive = actualRunning
-            }
             isMusicPlaying = audioManager.isMusicActive
-            delay(200)
+            delay(750L)
         }
     }
-
-    // Timer logic: We don't reset to 0 immediately on stop so the exit animation shows the final time
-    LaunchedEffect(serviceActive) {
-        if (serviceActive) {
-            startTime = System.currentTimeMillis()
-            while (serviceActive) {
-                currentTime = System.currentTimeMillis()
-                delay(1000)
-            }
-        }
-    }
-
-    val elapsedSeconds = if (startTime > 0) (currentTime - startTime) / 1000 else 0L
-    val timerText = String.format(Locale.getDefault(), "%02d:%02d:%02d", elapsedSeconds / 3600, (elapsedSeconds % 3600) / 60, elapsedSeconds % 60)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(BackgroundDark)
     ) {
-        PausifyHeader()
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 24.dp)
         ) {
-            Spacer(Modifier.height(0.dp))
-
-            // Animated Status Text with Red Dot - Reverted styling but kept the dot
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ScrambledText(
-                    text = if (serviceActive) "ACTIVE" else "INACTIVE",
+                    text = if (isRunning) "ACTIVE" else "INACTIVE",
                     style = MaterialTheme.typography.headlineLarge,
                     color = Color.White,
                     fontSize = 48.sp,
@@ -110,11 +115,9 @@ fun HomeScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // Fixed height for status message to prevent visualizer/card shift
             Box(modifier = Modifier.height(56.dp)) {
                 Text(
-                    text = if (serviceActive) "Engaged."
-                           else "Engine standby.\nTap to engage.",
+                    text = if (isRunning) "Engaged." else "Engine standby.\nTap to engage.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary,
                     lineHeight = 24.sp,
@@ -122,17 +125,19 @@ fun HomeScreen(
                 )
             }
 
-            // Reactive Visualizer with 3D Volumetric Sphere
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                VolumetricSphere(isActive = serviceActive, isMusicPlaying = isMusicPlaying)
+                VolumetricSphere(
+                    isActive = isRunning,
+                    isMusicPlaying = isMusicPlaying,
+                    style = visualizerStyle
+                )
             }
 
-            // Sound Environment Profiles Section
             Column {
                 Text(
                     "SOUND ENVIRONMENT",
@@ -141,16 +146,15 @@ fun HomeScreen(
                     letterSpacing = 1.5.sp,
                     fontSize = 14.sp
                 )
-                
+
                 Spacer(Modifier.height(16.dp))
-                
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
-                    // Filter out CUSTOM profile
                     AudioProfile.entries.filter { !it.isCustom }.forEach { profile ->
                         val isSelected = selectedProfile == profile
                         Column(
@@ -158,9 +162,9 @@ fun HomeScreen(
                                 .width(IntrinsicSize.Max)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
+                                    indication = null,
+                                    role = Role.RadioButton
                                 ) {
-                                    selectedProfile = profile
                                     Settings.setSelectedProfile(context, profile)
                                 },
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -171,47 +175,39 @@ fun HomeScreen(
                                 fontSize = 16.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                             )
-                            if (isSelected) {
-                                Box(
-                                    Modifier
-                                        .padding(top = 4.dp)
-                                        .fillMaxWidth()
-                                        .height(2.dp)
-                                        .background(PausifyRed)
-                                )
-                            } else {
-                                Box(
-                                    Modifier
-                                        .padding(top = 4.dp)
-                                        .fillMaxWidth()
-                                        .height(2.dp)
-                                        .background(Color.Transparent)
-                                )
-                            }
+                            Box(
+                                Modifier
+                                    .padding(top = 4.dp)
+                                    .fillMaxWidth()
+                                    .height(2.dp)
+                                    .background(if (isSelected) PausifyRed else Color.Transparent)
+                            )
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(20.dp)) //Dont touch this line at all
+            Spacer(Modifier.height(20.dp))
 
-            // Combined container for Listening Card (Timer removed)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(110.dp + 4.dp + 46.dp) // Maintain original height to preserve layout spacing
+                    .height(160.dp)
             ) {
                 val interactionSource = remember { MutableInteractionSource() }
-                
-                // Listening Card / Toggle (higher z-index, aligned to top)
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(110.dp)
                         .align(Alignment.TopCenter)
                         .zIndex(1f)
+                        .semantics {
+                            contentDescription = "Toggle voice monitoring"
+                            stateDescription = if (isRunning) "Active" else "Stopped"
+                        }
                         .gradientRippleBackground(
-                            targetState = serviceActive,
+                            targetState = isRunning,
                             activeColor = PausifyRed,
                             inactiveColor = CardBackground,
                             interactionSource = interactionSource,
@@ -219,7 +215,8 @@ fun HomeScreen(
                         )
                         .clickable(
                             interactionSource = interactionSource,
-                            indication = null, // Disable default indication to use our custom gradient ripple
+                            indication = null,
+                            role = Role.Switch,
                             onClick = onToggleService
                         ),
                     contentAlignment = Alignment.Center
@@ -235,14 +232,14 @@ fun HomeScreen(
                             Text(
                                 "LISTENING",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = if (serviceActive) Color.White else TextSecondary,
+                                color = if (isRunning) Color.White else TextSecondary,
                                 letterSpacing = 1.sp,
                                 fontSize = 20.sp
                             )
                             Text(
                                 "SIGNALS ALERT",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (serviceActive) Color.White.copy(alpha = 0.8f) else TextDisabled,
+                                color = if (isRunning) Color.White.copy(alpha = 0.8f) else TextDisabled,
                                 fontSize = 12.sp
                             )
                         }
@@ -252,14 +249,13 @@ fun HomeScreen(
                                 Text(
                                     "STATUS",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (serviceActive) Color.White.copy(alpha = 0.8f) else TextDisabled,
+                                    color = if (isRunning) Color.White.copy(alpha = 0.8f) else TextDisabled,
                                     fontSize = 12.sp
                                 )
-                                // Animated Status Subtext
                                 ScrambledText(
-                                    text = if (serviceActive) "ACTIVE" else "STOPPED",
+                                    text = if (isRunning) "ACTIVE" else "STOPPED",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = if (serviceActive) Color.White else TextSecondary,
+                                    color = if (isRunning) Color.White else TextSecondary,
                                     fontSize = 16.sp,
                                     durationMillis = 600
                                 )
@@ -269,7 +265,7 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .background(
-                                        if (serviceActive) Color.White.copy(alpha = 0.2f) else BackgroundDark,
+                                        if (isRunning) Color.White.copy(alpha = 0.2f) else BackgroundDark,
                                         CircleShape
                                     ),
                                 contentAlignment = Alignment.Center
@@ -277,7 +273,7 @@ fun HomeScreen(
                                 Icon(
                                     Icons.Default.FiberManualRecord,
                                     contentDescription = null,
-                                    tint = if (serviceActive) Color.White else TextDisabled,
+                                    tint = if (isRunning) Color.White else TextDisabled,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }

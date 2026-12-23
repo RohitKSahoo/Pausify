@@ -27,7 +27,6 @@ fun VoicePauseTheme(
 ) {
     MaterialTheme(
         colorScheme = DarkScheme,
-        typography = PausifyTypography,
         shapes = PausifyShapes,
         content = content
     )

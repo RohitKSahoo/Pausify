@@ -1,89 +1,153 @@
 package com.rohit.voicepause.audio
 
-import kotlin.math.abs
-import kotlin.math.sqrt
+import com.konovalov.vad.webrtc.VadWebRTC
+import com.konovalov.vad.webrtc.config.FrameSize
+import com.konovalov.vad.webrtc.config.Mode
+import com.konovalov.vad.webrtc.config.SampleRate
 
 /**
- * Lightweight Voice Activity Detector (VAD)
+ * Voice Activity Detector backed by native WebRTC GMM VAD (com.github.gkonovalov.android-vad:webrtc).
  *
- * Uses energy + speech-likeness heuristics.
- * Designed to reject coughs, taps, and impulsive noise.
+ * Falls back cleanly to a mode-scaled energy + ZCR heuristic when native libraries are
+ * unavailable (e.g., host JVM unit tests).
  */
 class WebRtcVadWrapper {
 
     companion object {
-        private const val ENERGY_THRESHOLD = 30.0
+        private const val MIN_MODE = 0
+        private const val MAX_MODE = 3
 
-        // Speech-like ZCR range (empirically safe)
-        private const val ZCR_MIN = 0.015
-        private const val ZCR_MAX = 0.18
-
-        // Impulse rejection
-        private const val SPIKE_MULTIPLIER = 3.5
+        private const val IMPULSE_SPIKE_MULTIPLIER = 8.0
+        private const val SPEECH_CORE_ZCR_MIN = 0.02f
+        private const val SPEECH_CORE_ZCR_MAX = 0.16f
     }
 
+    private val lock = Any()
+    @Volatile
     private var initialized = false
+    @Volatile
+    private var aggressiveness = 2
+    private var sampleRateHz = AudioCapture.SAMPLE_RATE
+    private var nativeVad: VadWebRTC? = null
     private var lastRms = 0.0
 
-    fun initialize(sampleRate: Int, aggressiveness: Int = 1): Boolean {
-        initialized = true
-        lastRms = 0.0
-        return true
+    fun initialize(sampleRate: Int, aggressiveness: Int = 2): Boolean {
+        synchronized(lock) {
+            closeNative()
+            sampleRateHz = sampleRate
+            this.aggressiveness = aggressiveness.coerceIn(MIN_MODE, MAX_MODE)
+            lastRms = 0.0
+            nativeVad = createNativeVad(sampleRateHz, this.aggressiveness)
+            initialized = true
+            return true
+        }
+    }
+
+    fun setAggressiveness(mode: Int) {
+        val clamped = mode.coerceIn(MIN_MODE, MAX_MODE)
+        synchronized(lock) {
+            if (clamped == aggressiveness && nativeVad != null) return
+            aggressiveness = clamped
+            if (initialized && nativeVad != null) {
+                closeNative()
+                nativeVad = createNativeVad(sampleRateHz, clamped)
+            }
+        }
     }
 
     fun processFrame(audioFrame: ShortArray): Boolean {
-        check(initialized)
+        check(initialized) { "WebRtcVadWrapper is not initialized" }
+        if (audioFrame.isEmpty()) return false
 
-        val rms = calculateRms(audioFrame)
-        val zcr = calculateZeroCrossingRate(audioFrame)
-
-        // 1️⃣ Energy gate
-        if (rms < ENERGY_THRESHOLD) {
-            lastRms = rms
-            return false
+        synchronized(lock) {
+            val vad = nativeVad
+            if (vad != null && audioFrame.size == AudioCapture.FRAME_SIZE_SAMPLES) {
+                return try {
+                    vad.isSpeech(audioFrame)
+                } catch (_: Throwable) {
+                    processFallbackHeuristic(audioFrame)
+                }
+            }
+            return processFallbackHeuristic(audioFrame)
         }
-
-        // 2️⃣ Impulse rejection (coughs, taps, knocks)
-        if (lastRms > 0 && rms > lastRms * SPIKE_MULTIPLIER) {
-            lastRms = rms
-            return false
-        }
-
-        // 3️⃣ Speech-likeness check (soft)
-        val zcrOk = zcr in ZCR_MIN..ZCR_MAX
-
-        lastRms = rms
-        return zcrOk
     }
 
     fun isReady(): Boolean = initialized
 
     fun destroy() {
-        initialized = false
-        lastRms = 0.0
+        synchronized(lock) {
+            initialized = false
+            lastRms = 0.0
+            closeNative()
+        }
     }
 
-    // ======================
-    // Internal helpers
-    // ======================
-
-    private fun calculateRms(frame: ShortArray): Double {
-        var sum = 0.0
-        for (s in frame) {
-            sum += s * s
+    private fun createNativeVad(sampleRate: Int, mode: Int): VadWebRTC? {
+        // FrameSize.FRAME_SIZE_320 corresponds to 20ms frames at 16kHz.
+        if (sampleRate != AudioCapture.SAMPLE_RATE) return null
+        val vadMode = when (mode) {
+            0 -> Mode.NORMAL
+            1 -> Mode.LOW_BITRATE
+            2 -> Mode.AGGRESSIVE
+            else -> Mode.VERY_AGGRESSIVE
         }
-        return sqrt(sum / frame.size)
+        return try {
+            VadWebRTC(
+                sampleRate = SampleRate.SAMPLE_RATE_16K,
+                frameSize = FrameSize.FRAME_SIZE_320,
+                mode = vadMode
+            )
+        } catch (_: Throwable) {
+            // Host JVM unit tests or unsupported architectures fall back to heuristic VAD.
+            null
+        }
     }
 
-    private fun calculateZeroCrossingRate(frame: ShortArray): Double {
-        var crossings = 0
-        for (i in 1 until frame.size) {
-            if ((frame[i - 1] >= 0 && frame[i] < 0) ||
-                (frame[i - 1] < 0 && frame[i] >= 0)
-            ) {
-                crossings++
-            }
+    private fun closeNative() {
+        try {
+            nativeVad?.close()
+        } catch (_: Throwable) {
+            // Ignore close errors during teardown
         }
-        return crossings.toDouble() / frame.size
+        nativeVad = null
+    }
+
+    private fun processFallbackHeuristic(audioFrame: ShortArray): Boolean {
+        val rms = AudioFeatureExtractor.calculateRmsDouble(audioFrame)
+        val zcr = AudioFeatureExtractor.calculateZCR(audioFrame)
+
+        val energyThreshold = when (aggressiveness) {
+            0 -> 100.0
+            1 -> 160.0
+            2 -> 240.0
+            else -> 340.0
+        }
+        val zcrMin = when (aggressiveness) {
+            0 -> 0.01f
+            1 -> 0.015f
+            2 -> 0.02f
+            else -> 0.025f
+        }
+        val zcrMax = when (aggressiveness) {
+            0 -> 0.24f
+            1 -> 0.20f
+            2 -> 0.18f
+            else -> 0.16f
+        }
+
+        if (rms < energyThreshold) {
+            lastRms = rms
+            return false
+        }
+
+        val isExtremeSpike = lastRms > energyThreshold && rms > lastRms * IMPULSE_SPIKE_MULTIPLIER
+        val inSpeechCoreZcr = zcr in SPEECH_CORE_ZCR_MIN..SPEECH_CORE_ZCR_MAX
+        if (isExtremeSpike && !inSpeechCoreZcr) {
+            lastRms = rms
+            return false
+        }
+
+        lastRms = rms
+        return zcr in zcrMin..zcrMax
     }
 }
