@@ -12,6 +12,11 @@
 #   public *;
 #}
 
+# Keep Filament & SceneView JNI bindings
+-keep class com.google.android.filament.** { *; }
+-dontwarn com.google.android.filament.**
+-keep class io.github.sceneview.** { *; }
+
 # Keep WebRTC VAD JNI bindings
 -keep class com.konovalov.vad.webrtc.** { *; }
 

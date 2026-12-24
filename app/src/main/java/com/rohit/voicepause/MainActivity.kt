@@ -289,7 +289,10 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f),
-                                beyondViewportPageCount = 0,
+                                // Keep all 3 tabs composed so switching away from Home never destroys
+                                // the Filament Scene/SurfaceView (fixes native crash on tab switch).
+                                // All screens observe Settings.settingsVersion reactively so no stale cache.
+                                beyondViewportPageCount = 2,
                                 userScrollEnabled = overlay == AppOverlay.NONE
                             ) { pageIndex ->
                                 when (pages[pageIndex]) {

@@ -1,7 +1,7 @@
 # Phase 6: UI & Design System
 
 > **Status**: 🟢 Completed
-> **Last Updated**: 2026-12-23 22:30 IST
+> **Last Updated**: 2026-12-24 21:39 IST
 
 ---
 
@@ -23,6 +23,7 @@
 | File Path | Boundary / Package | Purpose & Responsibility | Key Exported Symbols |
 |---|---|---|---|
 | [`VolumetricSphere.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/VolumetricSphere.kt) | `ui.components` | 3D-effect animated sphere — pulsing status indicator | `VolumetricSphere` |
+| [`Model3DViewer.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/Model3DViewer.kt) | `ui.components` | Interactive Filament (`sceneview:2.3.0`) GLB 3D viewer for textured Kraken headphones | `Model3DViewer`, `hasGlbModelAsset` |
 | [`WaveformBackground.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/WaveformBackground.kt) | `ui.components` | Animated audio waveform background canvas | `WaveformBackground` |
 | [`StatusCard.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/StatusCard.kt) | `ui.components` | Service status display card | `StatusCard` |
 | [`PixelRipple.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/PixelRipple.kt) | `ui.components` | Pixel-style ripple touch effect | `PixelRipple` |
@@ -72,6 +73,130 @@
 ---
 
 ## 📝 Dynamic Change Chronology & Deep Dive
+
+### 🔄 Update 2026-12-24 — Fixed glTF `matrix` Conflict on `cassette_headphones.glb` via `CenterPivot`
+- **Status Transition**: `🟢 Completed` -> `🟢 Completed`
+- **Files Modified**:
+  - `app/src/main/assets/models/cassette_headphones.glb` (`824.1 KB`): Rebuilt from `assets/models_raw/cassette_headphones_draft.glb` honoring Sketchfab's 4×4 column-major `matrix` transforms (which Filament prioritizes over `translation`/`rotation` per glTF 2.0 spec). Confirmed the original mesh was already upright (`Arc` at `Y=+3.753`, earcups symmetrical at `Z=±1.37`, full `Y=[0.0, 4.545]`), wrapped `node[0]` in a clean `CenterPivot` parent node (`translation=[0.0, -2.272, 0.0]`, zero `matrix` conflict) so vertical center sits at `0.0`, and slightly brightened the Pausify Red accents.
+- **What Changed**: Fixed why the Retro cassette headset still appeared pushed upward off the top of the screen and rotating around its bottom edge.
+- **Technical Deep-Dive & Pedagogical Rationale**: Per glTF 2.0, `translation`/`rotation`/`scale` are ignored on any node that also defines `matrix`. Wrapping the original root in a dedicated `CenterPivot` node leaves all child matrices intact while guaranteeing exact centering and upright orientation in Filament.
+- **Impact on Upstream/Downstream Subsystems**: Asset-only fix; no Kotlin changes needed.
+
+### 🔄 Update 2026-12-24 — Zero-Crash Dual-GLB Switcher, Retro Orientation Fix & Wider/Crisper Art Glow
+- **Status Transition**: `🟢 Completed` -> `🟢 Completed`
+- **Files Modified**:
+  - [`Model3DViewer.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/Model3DViewer.kt): Preloaded both `headphones.glb` and `cassette_headphones.glb` inside a single permanent `rememberNodes {}` container and switched instantaneously via `ModelNode.isVisible` driven by `rememberUpdatedState(activeGlbFileName)` (disables touch handlers when `activeGlbFileName == null` so `VolumetricSphere` receives input). Increased dimmed album-art backdrop presence (`blur 18dp → 8dp`, `scale 1.0 → 1.24`, `alpha 0.62/0.38`, wider radial vignette).
+  - [`HomeScreen.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/screen/HomeScreen.kt): Removed `key(glbFile)` so Filament's `Scene`/`Engine` is never disposed/recreated when switching `STUDIO ↔ RETRO ↔ SPHERE`.
+  - `app/src/main/assets/models/cassette_headphones.glb` (`824.1 KB`): Flipped root node 180° around Z (`rot=[0, 0, 1, 0]`) so the headband (`Arc`) sits upright at `+Y` and recentered on the true headphone body (headband + both earcups, ignoring the protruding cable) so its pivot & axes match `headphones.glb` identically (`±Z` earcups, `+Y` headband, center `0,0,0`).
+- **What Changed**: Fixed the crash when toggling models live in Settings, matched the retro model's upright orientation/pivot to the studio model, and made the album-art backdrop larger and sharper.
+- **Technical Deep-Dive & Pedagogical Rationale**: Using `key(glbFile)` tore down and recreated Filament's native `Scene`/`SurfaceView` on the same Activity window—the same crash trigger as tab-switch disposal. Keeping both nodes alive and toggling `isVisible` achieves 0ms crash-free switching.
+- **Impact on Upstream/Downstream Subsystems**: Keeps the lightweight 824 KB cassette model resident in GPU memory alongside the studio model; audio/service pipelines unaffected.
+
+### 🔄 Update 2026-12-24 — Dimmed Vignette Album-Art Backdrop & Dual 3D Models (`STUDIO` + `RETRO`)
+- **Status Transition**: `🟢 Completed` -> `🟢 Completed`
+- **Files Modified / Added**:
+  - `app/src/main/assets/models/cassette_headphones.glb` (`824.1 KB`, added): Restyled all 15 materials from [`assets/models_raw/cassette_headphones_draft.glb`](file:///d:/Projects/Pausify/assets/models_raw/cassette_headphones_draft.glb) into a Retro-Stealth Pausify palette (obsidian shells, brushed gunmetal hardware, smoked glass cassette windows, glowing red LED indicator, anodized red tape reels & red stripes), stripped non-core Sketchfab extensions (`KHR_materials_transmission`, `KHR_materials_emissive_strength`), and recentered exact transformed vertex bounds to `(0.0, 0.0, 0.0)`.
+  - [`VolumetricSphere.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/VolumetricSphere.kt): Expanded `VisualizerStyle` to 3 options (`SPHERE`, `HEADPHONES` labeled `STUDIO`, and `CASSETTE` labeled `RETRO`); `SettingsScreen`'s toggle updates automatically.
+  - [`Model3DViewer.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/Model3DViewer.kt): Removed tap particle ripple `Canvas` and added a `Crossfade` blurred (`18.dp`), dimmed (`0.50` playing / `0.28` paused) album-art backdrop with radial OLED `#000000` vignette and top/bottom fade behind the transparent Filament `Scene`.
+  - [`HomeScreen.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/screen/HomeScreen.kt): Collected `MediaSessionListenerService.activeMediaFlow`, refreshed snapshot on mount, passed `albumArt` to `Model3DViewer`, and wrapped `Model3DViewer` in `key(glbFile)` to cleanly swap between `headphones.glb` and `cassette_headphones.glb`.
+- **What Changed**: Replaced tap ripples with a live album-art vignette glow behind the 3D headset and shipped both themed 3D headphone models side by side.
+- **Impact on Upstream/Downstream Subsystems**: Reuses existing `MediaSessionListenerService` (requires Notification Access granted in Settings/Live Monitor to display album art); APK grew ~0.8 MB (`190.19 → 190.99 MB`).
+
+### 🔄 Update 2026-12-24 — Larger Scale, Tap Particle Ripple & Screen-Space Quaternion Trackball
+- **Status Transition**: `🟢 Completed` -> `🟢 Completed`
+- **Files Modified**:
+  - [`Model3DViewer.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/Model3DViewer.kt): Increased `scaleToUnits` (`1.48f → 1.64f`), added a transparent-backed Compose `Canvas` shockwave ripple (2 concentric expanding rings + 32 radial Pausify Red/white spark particles, up to 4 overlapping ripples, `1,100ms` fade) rendered directly behind `Scene` on tap, and replaced Euler `Rotation(pitch, yaw, 0)` with pure screen-space quaternion arcball math (`axisAngleQuat`/`mulQuat` applied to `ModelNode.quaternion`) so drags tilt naturally from any angle including dead front-faced, with smooth upright self-righting (`localUp × worldUp`) after 2s of idle while keeping continuous yaw rotation.
+- **What Changed**: Eliminated Euler axis-swap when front-faced, added reactive particle bursts behind the headphones on tap, and boosted default size.
+- **Impact on Upstream/Downstream Subsystems**: Visual/interaction-only polish inside `Model3DViewer.kt`; zero audio/service changes.
+
+### 🔄 Update 2026-12-24 — Larger Default Scale, Natural Pitch Drag, Idle Levitation Spin & Bidirectional Toggle Spin
+- **Status Transition**: `🟢 Completed` -> `🟢 Completed`
+- **Files Modified**:
+  - [`Model3DViewer.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/Model3DViewer.kt): Increased `scaleToUnits` (`1.08f → 1.48f`), negated vertical drag (`dPitch = -dragAmount.y * sens`) to fix inverted tilt, replaced static sway with continuous slow Y-axis rotation (`20°/s` following `idleYawDir`) plus seamless vertical levitation (`bobY = sin(phase) * 0.055f`) and pitch drift (`cos(phase) * 2.5f`), and added `spinDirection` (`+1` activate / `-1` deactivate) so deactivation spins down in the opposite direction with haptic feedback and smoothly hands off into matching idle rotation.
+  - [`HomeScreen.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/screen/HomeScreen.kt): Replaced `awaitingStartSpin` with signed `awaitingSpinDir` (`1` / `-1`) and passed `spinDirection` to `Model3DViewer` so only Homepage button starts/stops trigger directional spin+haptic once `isRunning` confirms the state change.
+- **What Changed**: Polished final sizing, touch ergonomics, ambient floating feel, and symmetric start/stop kinetic feedback.
+- **Impact on Upstream/Downstream Subsystems**: Visual/interaction-only polish; zero audio/service changes.
+
+### 🔄 Update 2026-12-24 — Centered Headphone Origin/Pivot & Fixed `onFrame` Scale Overwrite Bug
+- **Status Transition**: `🟢 Completed` -> `🟢 Completed`
+- **Files Modified**:
+  - `app/src/main/assets/models/headphones.glb` (`16.12 MB`): Computed exact world-space transformed vertex bounds of the `Sphere.001` subtree (`min=[-1.015, 0.689, -4.039]`, `max=[1.002, 5.307, 0.622]`, `ctr=[-0.007, 2.998, -1.708]`) and shifted `node[18]` (`Sphere.001`) translation so the exact geometric center is `[0.0, 0.0, 0.0]` (`[-0.038, 1.4286, 0.0107]`).
+  - [`Model3DViewer.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/Model3DViewer.kt): Captured `baseScaleRef[0] = node.scale.x` immediately after `ModelNode(scaleToUnits = 1.08f, ...)` construction (verified synchronous in SceneView 2.3.0 `ModelNode` bytecode) and multiplied pulse scaling by `baseScaleRef[0]` inside `onFrame` instead of overwriting `node.scale` back to `1.0f`; set `node.position = Position(0f, 0f, 0f)` and `cameraNode.position.y = 0f`.
+- **What Changed**: Fixed why the headphones were zoomed ~4.4× too large, pushed off the top-left of the screen, and orbiting off-center when dragged.
+- **Technical Deep-Dive & Pedagogical Rationale**:
+  - `ModelNode(scaleToUnits = 1.08f)` sets `node.scale` to `1.08 / 4.66 ≈ 0.232f` inside its constructor. Our `onFrame` previously wrote `node.scale = Direction(totalScale)` with `totalScale ≈ 1.0f`, wiping out `scaleToUnits` on frame 1 (masked earlier on the pre-normalized `2.0`-unit Kraken mesh, severe on the `4.66`-unit Blender GLB).
+  - Shifting `node[18]` so the exact transformed vertex bbox center sits at `(0, 0, 0)` aligns both the resting framing and the interactive yaw/pitch rotation axis directly through the center of the headphones.
+- **Impact on Upstream/Downstream Subsystems**: Visual/interaction fix only; audio, service, and tab-switch crash fix unaffected.
+
+### 🔄 Update 2026-12-24 — Stealth Pausify + Anodized Red Restyle of `headphones.glb`
+- **Status Transition**: `🟢 Completed` -> `🟢 Completed`
+- **Files Modified**:
+  - `app/src/main/assets/models/headphones.glb` (`16.12 MB`): Restyled all materials in-place (preserving original vertex/normal/UV buffers and `Cube.003` deletion) by appending 2 seamless 256×256 procedural PNG textures (`Obsidian_Carbon_BaseColor` diagonal 2×2 carbon twill for outer earcup shells, `Charcoal_Fabric_BaseColor` heathered dark cloth keeping the 1K Denim normal+roughness maps), converting solid `baseColorFactor` values to glTF linear RGB (`Metal` brushed dark gunmetal `#787D87`, `Dark Charcoal Cloth` `#262930`, `Matte Graphite` `#1A1C21`, `Matte Leatherette` `#16181C`), and assigning 2 new subtle accent materials (`Pausify Red Ring` anodized `#E0052B` on `Sphere.prim[2]` outer earcup bezel, `Pausify Red Cord` `#C20828` on `BezierCurve.003`/`004` braided cords).
+- **What Changed**: Replaced the original brown wood, blue denim, and white cotton palette with a cohesive Stealth Pausify + subtle red accent finish matching the dark OLED app theme.
+- **Technical Deep-Dive & Pedagogical Rationale**: Appending new PNG `bufferViews` to the end of the GLB binary chunk leaves every existing accessor/bufferView offset untouched; keeping the original `Metal` and `Denim` normal/roughness maps retains photorealistic surface micro-detail under Filament PBR lighting.
+- **Impact on Upstream/Downstream Subsystems**: Visual-only asset update (`190.08 → 190.19 MB`); no Kotlin or service changes.
+
+### 🔄 Update 2026-12-24 — Physically Removed `Cube.003` Backdrop from `headphones.glb`
+- **Status Transition**: `🟢 Completed` -> `🟢 Completed`
+- **Files Modified**:
+  - `app/src/main/assets/models/headphones.glb` (`16.01 MB`): Physically popped `Cube.003` from `gltf.nodes` (`20 → 19`), `gltf.meshes` (`15 → 14`), and the purple `Material` from `gltf.materials` (`7 → 6`), verifying zero remaining references directly inside the packaged APK (`hasCube=False`).
+- **What Changed**: Previously `Cube.003` was only removed from `scenes[0].nodes`, and Filament `gltfio` still created/rendered the entity from `gltf.nodes`/`meshes`, causing the purple studio wall to appear and skew framing.
+- **Technical Deep-Dive & Pedagogical Rationale**: Filament's `createModelInstance` loads entities from the asset's full node/mesh arrays, not just `scenes[0].nodes`. Removing the root reference alone leaves unparented meshes rendered; physically deleting the trailing `Cube.003` node, mesh, and material cleanly fixes both visibility and `ModelNode` bounding-box centering without shifting any earlier indices.
+- **Impact on Upstream/Downstream Subsystems**: Fixes purple backdrop and restores proper centering of the wood/metal/denim headphones; no Kotlin changes needed.
+
+### 🔄 Update 2026-12-24 — Native PBR `HEADPHONES.glb` Integration & Service-Start Spin-Down Animation
+- **Status Transition**: `🟢 Completed` -> `🟢 Completed`
+- **Files Modified**:
+  - `app/src/main/assets/models/headphones.glb` (`16.01 MB`, `62,451` verts, `74,904` tris): Replaced the converted Kraken mesh with [`assets/models_raw/HEADPHONES.glb`](file:///d:/Projects/Pausify/assets/models_raw/HEADPHONES.glb), preserving all 9 embedded PBR textures (`Wood063_2K`, `Denim_Fabric`, `Metal`, plus `White Cotton` & `Black Plastic`) byte-for-byte while filtering out `Cube.003` (the giant 52×24×136-unit purple Blender studio backdrop box) from `scenes[0].nodes` and stripping the 2 embedded Blender turntable animations (`Sphere.001Action`, `Cube.003Action`).
+  - [`Model3DViewer.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/Model3DViewer.kt): Switched resting yaw to `58°` / pitch `6°` (earcups lie along Z in this model), set `autoAnimate = false`, tuned neutral 3-point PBR studio lighting (`68k` key, `46k` cool rim, `30k` warm-neutral fill), added `spinTrigger` prop that triggers `CONFIRM`/`VIRTUAL_KEY` haptic + `1,080°/s` spin with frame-rate-independent exponential deceleration (`0.962^(60·dt)`), scale pop, and shortest-angle wrapping (`wrapAngleNear`) back to rest.
+  - [`HomeScreen.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/screen/HomeScreen.kt): Added `awaitingStartSpin` + `spinTrigger` so the spin+haptic burst fires strictly when starting the service from the Homepage `LISTENING` button and `isRunning` actually becomes `true`.
+- **What Changed**: Swapped in the user's high-res PBR Blender GLB cleanly and added celebratory spin-down feedback when engaging monitoring on Home.
+- **Technical Deep-Dive & Pedagogical Rationale**:
+  - Without filtering `Cube.003` out of the scene root, `ModelNode(scaleToUnits = 1.06f)` would fit the 136-unit backdrop box instead of the headphones, making them invisible inside a purple cube.
+  - Wrapping `yawDeg` modulo `360°` around `REST_YAW_DEG` after spin-down prevents the idle return animation from unwinding backwards.
+- **Impact on Upstream/Downstream Subsystems**: Debug APK grew ~12.2 MB (`177.88 → 190.08 MB`) due to embedded 2K/1K PBR textures; audio/VAD/service pipelines unaffected.
+
+### 🔄 Update 2026-12-24 — glTF Linear Color Fix, Glowing Red Logo & Smaller Resting Framing
+- **Status Transition**: `🟢 Completed` -> `🟢 Completed`
+- **Files Modified**:
+  - `app/src/main/assets/models/headphones.glb` (`3.81 MB`, `89,876` verts, `228,491` tris): Converted every non-textured `baseColorFactor` from sRGB to **LINEAR** (fixing washed-out silver-grey frames/yokes/hinges), colored **all 5 `Mat.6` logo meshes** (`Logo`, `Rounding_1`, `Cap_1_2`, `Rounding_2`, `Cap_2_2`) glowing Pausify Red (`#FF1744` linear + emissive `[1.0, 0.04, 0.14]`) at high clustering precision (`grid = 320`), and offset the logo `+0.008` units along `Central_part`'s outward normal `(±0.949, -0.314, 0)` to eliminate Z-fighting/clipping.
+  - [`Model3DViewer.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/Model3DViewer.kt): Decreased `scaleToUnits` from `1.24f` to `1.06f`, rotated resting angle to `(yaw = -40°, pitch = 6°)` (matching the reference angle so the glowing red logo faces forward), and softened 3-point lighting (`48k` key, `36k` cool rim, `22k` underside fill) with mirrored light directions.
+- **What Changed**: Fixed why solid-color parts appeared light grey instead of dark charcoal, revealed the missing logo in glowing red, and shrank the model slightly.
+- **Technical Deep-Dive & Pedagogical Rationale**:
+  - glTF 2.0 defines `baseColorFactor` in linear RGB, while embedded PNG textures are decoded from sRGB→linear by Filament—so raw `0.20–0.26` factors rendered ~5× brighter (~50–57% sRGB grey), whereas the textured headband/cushions looked dark and accurate.
+  - All 5 `Mat.6` sub-meshes form the logo and sat almost flush (`x ≈ ±0.815`) with `Central_part` (`x ≈ ±0.8147`); coloring only `Logo_Mat.6` and leaving it coplanar hid/clipped it.
+- **Impact on Upstream/Downstream Subsystems**: Visual-only update; tab-switch crash fix and audio/service pipelines unaffected.
+
+### 🔄 Update 2026-12-24 — Textured Razer Kraken GLB & Tab-Switch Filament Crash Fix
+- **Status Transition**: `🟢 Completed` -> `🟢 Completed`
+- **Files Modified**:
+  - `app/src/main/assets/models/headphones.glb` (`3.69 MB`): Rebuilt from `assets/models_raw/Kraken Headphones.obj` (`83.08 MB`) preserving artist `vn` normals and `vt` UVs, embedding 3 zero-dependency procedural PNG textures (`fabric` 256×256 heathered charcoal weave for ear cushions, `leather` 256×256 mottled matte black for outer headband, `grille` 128×128 black perforated metal mesh for `g=off`), matte gunmetal-charcoal frames/yokes/rings, deep matte black inner pad/center cap, and glowing neon green Razer logo (`#2CE62C`).
+  - [`MainActivity.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/MainActivity.kt): Set `HorizontalPager(beyondViewportPageCount = 2)` so switching away from `HomeScreen` keeps the Filament `Scene`/`SurfaceView` alive instead of tearing it down on every swipe (safe because all tabs observe `Settings.settingsVersion` reactively).
+  - [`Model3DViewer.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/Model3DViewer.kt): Removed manual `rememberView(engine)` so `Scene` owns its own `View`, consolidated `ModelNode` + rim/underside `LightNode`s inside a single `rememberNodes {}` block (using the no-arg `sceneview:2.3.0` overload) to prevent native double-destroy crashes, moved rotation/scale updates strictly inside `Scene(onFrame = { ... })`, and retuned 3-point lighting (`65k` key, `48k` cool rim, `28k` underside fill) for matte black separation on OLED `#000000`.
+- **What Changed**: Fixed the crash when navigating off `HomeScreen` and matched the 3D headphone asset to the user's Razer Kraken reference render.
+- **Technical Deep-Dive & Pedagogical Rationale**:
+  - Google Filament's `gltfio` loader only supports `.glb`/`.gltf`, not `.obj`; converting offline from the 83.08 MB plain-text `.obj` to a compact `3.69 MB` binary `.glb` with embedded PNG textures prevents mobile parse stalls and keeps memory/GPU footprint practical.
+  - Separating `Scene` teardown from tab switches (`beyondViewportPageCount = 2`) plus consolidating node ownership under a single `rememberNodes {}` container eliminates the native Filament double-free / detached-EGL race on Android.
+- **Impact on Upstream/Downstream Subsystems**: Slightly increases idle composition retention (all 3 tabs stay composed in memory); audio/VAD/service pipelines are unaffected.
+
+### 🔄 Update 2026-12-24 — High-Detail Colored Kraken GLB, Sphere+Headphones Only & Lowered Home Controls
+- **Status Transition**: `🟢 Completed` -> `🟢 Completed`
+- **Files Modified**:
+  - `app/src/main/assets/models/headphones.glb` (3.26 MB, 85,507 verts, 225,145 tris): Regenerated with normal-preserving clustering + artist `vn` normals, per-group materials (obsidian black shells/cushions, brushed titanium grilles/yokes, anodized crimson rings/caps/braided cable, glowing `#FF0033` logo & outer rim).
+  - [`VolumetricSphere.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/VolumetricSphere.kt): Removed dotted headphones & prism models completely; kept only `SPHERE` and `HEADPHONES`.
+  - [`Model3DViewer.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/Model3DViewer.kt): Pulled camera back (`z = 2.95`), scaled model down (`1.24`), and tuned low-key 3-point lighting (`46k`/`32k`/`28k`) so dark obsidian & red accents pop.
+  - [`HomeScreen.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/screen/HomeScreen.kt): Removed dead 46dp timer spacer so `SOUND ENVIRONMENT` and `LISTENING` sit closer to the bottom navbar.
+  - [`SettingsScreen.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/screen/SettingsScreen.kt): Simplified `HOME VISUALIZER` to 2-way toggle (`SPHERE` | `HEADPHONES`).
+- **What Changed**: Fixed washed-out/low-poly headphone look, removed extra dotted shapes, shrunk model slightly, and lowered Home controls.
+
+### 🔄 Update 2026-12-24 — Solid 3D Kraken Headphones GLB + Interactive Filament Viewer
+- **Status Transition**: `🟢 Completed` -> `🟢 Completed`
+- **Files Modified / Added**:
+  - `app/src/main/assets/models/headphones.glb` (0.83 MB): Converted from 83.08 MB `Kraken Headphones.obj` (800,562 → 48,391 tris) with multi-material graphite/leather/metallic shell and `#FF0033` Pausify Red emissive accent trim.
+  - [`Model3DViewer.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/Model3DViewer.kt): Interactive Google Filament (`sceneview:2.3.0`, `filament:1.56.0`) GLB viewer with 3-point studio lighting, transparent OLED black backdrop, 2-axis finger drag rotation, flick inertia, tap haptics + scale pop, music-reactive pulse, and smooth 2s idle auto-return to resting angle.
+  - [`VolumetricSphere.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/ui/components/VolumetricSphere.kt): Added exhaustive `VisualizerStyle.AUTO` branches for fallback rendering.
+  - [`libs.versions.toml`](file:///d:/Projects/Pausify/gradle/libs.versions.toml) & [`app/build.gradle.kts`](file:///d:/Projects/Pausify/app/build.gradle.kts): Pinned `sceneview:2.3.0` (`compileSdk = 35` compatible) and `noCompress += "glb"`.
+- **What Changed**: Replaced the single-model test placeholder with the real solid shaded Kraken Headphones mesh; other `.glb` models (`sphere`, `earbuds`, `wired`, `speaker`, `prism`) automatically fall back to the dotted 3D renderer until added.
 
 ### 🔄 Update 2026-12-23 — Settings Visualizer Toggle, QS Headphones Icon, Enhanced 3D Models & GitHub Updater
 - **Status Transition**: `🟢 Completed` -> `🟢 Completed`
@@ -183,7 +308,12 @@
 ## 🧪 Verification & Runnable Proof
 
 ```bash
-# Verified 2026-12-23
+# Verified 2026-12-24 21:39 IST
+JAVA_HOME="C:\Program Files\Android\Android Studio\jbr" .\gradlew.bat :app:assembleDebug --no-daemon
+# Result: BUILD SUCCESSFUL in 9s (app/build/outputs/apk/debug/app-debug.apk — 190.99 MB)
+# Verified inside APK: CenterPivot root node[98] translation=[0.0, -2.272474410255079, 0.0]
+
+# Earlier unit + debug verification (2026-12-23)
 JAVA_HOME="C:\Program Files\Android\Android Studio\jbr" .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --no-daemon
-# Result: BUILD SUCCESSFUL in 2m 35s (zero warnings in MainActivity.kt / Screens.kt)
+# Result: BUILD SUCCESSFUL in 2m 35s
 ```

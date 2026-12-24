@@ -68,7 +68,7 @@ class PausifyTileService : TileService() {
         // Non-sensitive media toggle: allow direct lock-screen toggling per spec §3.4.
         if (!hasRecordAudioPermission()) {
             syncTile()
-            openMainActivityAndCollapse()
+            openActivityAndCollapse(MainActivity::class.java)
             return
         }
 
@@ -77,12 +77,18 @@ class PausifyTileService : TileService() {
             stopService(Intent(this, VoiceMonitorService::class.java))
             updateTileUi(isRunning = false, hasPermission = true)
         } else {
-            val started = startMonitorServiceSafely()
-            if (started) {
-                updateTileUi(isRunning = true, hasPermission = true)
+            // Do NOT optimistically paint STATE_ACTIVE — wait for VoiceMonitorService to
+            // actually enter foreground and call requestTileSync().
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                // Android 14+ blocks starting microphone FGS directly from TileService.onClick()
+                // (missing while-in-use foreground state). Launch a 1-frame translucent trampoline.
+                openActivityAndCollapse(TileStartActivity::class.java)
             } else {
-                updateTileUi(isRunning = false, hasPermission = hasRecordAudioPermission())
-                openMainActivityAndCollapse()
+                val started = startMonitorServiceSafely()
+                if (!started) {
+                    updateTileUi(isRunning = false, hasPermission = hasRecordAudioPermission())
+                    openActivityAndCollapse(MainActivity::class.java)
+                }
             }
         }
     }
@@ -166,14 +172,14 @@ class PausifyTileService : TileService() {
         }
     }
 
-    private fun openMainActivityAndCollapse() {
-        val intent = Intent(this, MainActivity::class.java).apply {
+    private fun openActivityAndCollapse(target: Class<*>) {
+        val intent = Intent(this, target).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val pi = PendingIntent.getActivity(
                 this,
-                0,
+                target.name.hashCode(),
                 intent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )

@@ -1,7 +1,7 @@
 # Phase 5: Foreground Service & Profiles
 
 > **Status**: 🟢 Completed
-> **Last Updated**: 2026-12-23 21:49 IST
+> **Last Updated**: 2026-12-24 18:31 IST
 
 ---
 
@@ -11,6 +11,8 @@
 |---|---|---|---|
 | [`VoiceMonitorService.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/VoiceMonitorService.kt) | Root | Foreground service lifecycle — persistent notification, start/stop, state flow, auto-stop timeout, broadcast intents | `VoiceMonitorService`, `isRunningFlow`, `ACTION_SERVICE_STARTED`, `ACTION_SERVICE_STOPPED` |
 | [`AudioProfile.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/audio/AudioProfile.kt) | `audio` | Environment presets — sensitivity, VAD aggressiveness, energy thresholds, resume delays per environment (Quiet Room 🏠, Busy Room ☕, Traffic/Outdoors 🚗) | `AudioProfile` |
+| [`PausifyTileService.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/PausifyTileService.kt) | Root | Quick Settings TileService toggle, Android 13+ pin prompt, API 34+ trampoline launch | `PausifyTileService` |
+| [`TileStartActivity.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/TileStartActivity.kt) | Root | Translucent 1-frame trampoline Activity to satisfy Android 14+ while-in-use microphone FGS rules from QS Tile | `TileStartActivity` |
 | [`Settings.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/Settings.kt) | Root | SharedPreferences-backed user settings — speaker verification toggle, selected profile, thresholds | `Settings` |
 
 ---
@@ -34,6 +36,15 @@
 ---
 
 ## 📝 Dynamic Change Chronology & Deep Dive
+
+### 🔄 Update 2026-12-24 — Fix Quick Settings Tile Microphone FGS Launch on Android 14+
+- **Status Transition**: `🟢 Completed` -> `🟢 Completed`
+- **Files Modified / Added**:
+  - [`TileStartActivity.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/TileStartActivity.kt): New translucent, zero-animation, `excludeFromRecents` trampoline Activity that grants a real foreground window so `VoiceMonitorService` (`foregroundServiceType="microphone"`) can start on Android 14+ (API 34+) without `SecurityException`.
+  - [`PausifyTileService.kt`](file:///d:/Projects/Pausify/app/src/main/java/com/rohit/voicepause/PausifyTileService.kt): Removed optimistic `updateTileUi(isRunning = true)` lie; launches `TileStartActivity` via `startActivityAndCollapse(PendingIntent)` on API 34+; generalized `openActivityAndCollapse(target)` with distinct `PendingIntent` request codes.
+  - [`AndroidManifest.xml`](file:///d:/Projects/Pausify/app/src/main/AndroidManifest.xml): Registered `TileStartActivity` (`exported="false"`, `noHistory="true"`, `excludeFromRecents="true"`, `Theme.Translucent.NoTitleBar`).
+- **What Changed**: Fixed the bug where tapping the QS tile painted `ACTIVE` even though Android 14+ silently rejected `startForeground(..., MICROPHONE)`.
+- **Impact on Upstream/Downstream Subsystems**: Tile now reflects real `VoiceMonitorService.isRunningFlow` state and starts monitoring reliably from the Quick Settings shade.
 
 ### 🔄 Update 2026-12-23 — Android Quick Settings Tile (`PausifyTileService`)
 - **Status Transition**: `🟢 Completed` -> `🟢 Completed`
