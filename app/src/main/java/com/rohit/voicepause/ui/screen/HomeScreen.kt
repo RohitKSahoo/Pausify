@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,8 +46,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.rohit.voicepause.MediaSessionListenerService
 import com.rohit.voicepause.Settings
 import com.rohit.voicepause.audio.AudioProfile
+import com.rohit.voicepause.ui.components.Model3DViewer
 import com.rohit.voicepause.ui.components.ScrambledText
 import com.rohit.voicepause.ui.components.VisualizerStyle
 import com.rohit.voicepause.ui.components.VolumetricSphere
@@ -72,11 +75,28 @@ fun HomeScreen(
     val visualizerStyle = remember(settingsVersion) {
         VisualizerStyle.fromId(Settings.getVisualizerStyle(context))
     }
+    val activeMedia by MediaSessionListenerService.activeMediaFlow.collectAsState()
 
     var isMusicPlaying by remember { mutableStateOf(false) }
+    var spinTrigger by remember { mutableIntStateOf(0) }
+    var spinDirection by remember { mutableIntStateOf(1) }
+    var awaitingSpinDir by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        MediaSessionListenerService.refreshSnapshot(context)
+    }
 
     // Poll music playback lightly only while monitoring is active.
     LaunchedEffect(isRunning) {
+        if (awaitingSpinDir == 1 && isRunning) {
+            spinDirection = 1
+            spinTrigger++
+            awaitingSpinDir = 0
+        } else if (awaitingSpinDir == -1 && !isRunning) {
+            spinDirection = -1
+            spinTrigger++
+            awaitingSpinDir = 0
+        }
         if (!isRunning) {
             isMusicPlaying = false
             return@LaunchedEffect
@@ -131,10 +151,26 @@ fun HomeScreen(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                VolumetricSphere(
+                // Keep the single Filament Scene permanently mounted (never dispose/recreate on toggle!)
+                // to eliminate native SceneView crashes when switching STUDIO / RETRO / SPHERE.
+                val activeGlb = when (visualizerStyle) {
+                    VisualizerStyle.HEADPHONES -> "headphones.glb"
+                    VisualizerStyle.CASSETTE -> "cassette_headphones.glb"
+                    VisualizerStyle.SPHERE -> null
+                }
+                if (visualizerStyle == VisualizerStyle.SPHERE) {
+                    VolumetricSphere(
+                        isActive = isRunning,
+                        isMusicPlaying = isMusicPlaying
+                    )
+                }
+                Model3DViewer(
+                    activeGlbFileName = activeGlb,
                     isActive = isRunning,
                     isMusicPlaying = isMusicPlaying,
-                    style = visualizerStyle
+                    albumArt = activeMedia?.albumArt,
+                    spinTrigger = spinTrigger,
+                    spinDirection = spinDirection
                 )
             }
 
@@ -187,12 +223,13 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
 
+            // Compact Listening Card positioned tightly above the bottom navbar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(160.dp)
+                    .padding(bottom = 14.dp)
             ) {
                 val interactionSource = remember { MutableInteractionSource() }
 
@@ -217,7 +254,10 @@ fun HomeScreen(
                             interactionSource = interactionSource,
                             indication = null,
                             role = Role.Switch,
-                            onClick = onToggleService
+                            onClick = {
+                                awaitingSpinDir = if (!isRunning) 1 else -1
+                                onToggleService()
+                            }
                         ),
                     contentAlignment = Alignment.Center
                 ) {

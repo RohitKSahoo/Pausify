@@ -173,10 +173,14 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(32.dp))
 
-            // 3-way Home Visualizer selector (Sphere / Headphones / Prism)
+            // 2-way Home Visualizer selector (Sphere / Headphones)
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text("HOME VISUALIZER", color = TextSecondary, fontSize = 14.sp)
-                Text("3D dotted centerpiece on Home", color = TextDisabled, fontSize = 11.sp)
+                Text(
+                    "Choose the interactive 3D centerpiece",
+                    color = TextDisabled,
+                    fontSize = 11.sp
+                )
                 Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier

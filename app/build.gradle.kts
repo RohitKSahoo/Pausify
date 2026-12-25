@@ -12,8 +12,8 @@ android {
         applicationId = "com.rohit.voicepause"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -24,6 +24,8 @@ android {
 
     buildTypes {
         release {
+            // shortcut: signed with debug keystore for testing until a private release keystore is configured
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -47,6 +49,7 @@ android {
     androidResources {
         noCompress += "tflite"
         noCompress += "onnx"
+        noCompress += "glb"
     }
 
     packaging {
@@ -75,6 +78,9 @@ dependencies {
 
     // Real WebRTC GMM VAD
     implementation(libs.android.vad.webrtc)
+
+    // Solid 3D GLB rendering (Google Filament via SceneView)
+    implementation(libs.sceneview)
 
     // ML / TFLite
     implementation(libs.tflite.task.audio)

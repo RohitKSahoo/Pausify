@@ -1,7 +1,7 @@
 # Phase 8: Testing, Tuning & Deployment
 
 > **Status**: 🟡 In Progress
-> **Last Updated**: 2026-12-23 18:46 IST
+> **Last Updated**: 2026-12-24 22:41 IST
 
 ---
 
@@ -49,6 +49,14 @@
 
 ## 📝 Dynamic Change Chronology & Deep Dive
 
+### 🔄 Update 2026-12-24 — `v1.1.0` Release Build, Unit Tests & GitHub Release Prep
+- **Status Transition**: `🟡 In Progress` -> `🟡 In Progress`
+- **Files Modified**:
+  - [`app/build.gradle.kts`](file:///d:/Projects/Pausify/app/build.gradle.kts): Bumped `versionCode = 2`, `versionName = "1.1.0"` so existing `v1.0.0` installs detect the update via `UpdateManager`.
+  - [`app/proguard-rules.pro`](file:///d:/Projects/Pausify/app/proguard-rules.pro): Added keep rules for Google Filament and SceneView JNI bindings.
+- **What Changed**: Verified unit tests and R8-minified release APK (`166.43 MB`, after compacting `7.41 MB` of unused textures out of `headphones.glb`) with both 3D GLB assets, Quick Settings Tile trampoline fix, and album-art backdrop.
+- **Impact on Upstream/Downstream Subsystems**: Ready for `testing` branch push and `v1.1.0` GitHub Release upload (still temporarily signed with debug keystore until a private release keystore is configured).
+
 ### 🔄 Update 2026-12-23 — Module 11 Audit & Real Core Unit Tests
 - **Status Transition**: `🟡 In Progress` -> `🟡 In Progress`
 - **Files Added / Deleted**:
@@ -89,12 +97,10 @@
 ## 🧪 Verification & Runnable Proof
 
 ```bash
-# Run unit tests
-./gradlew :app:testDebugUnitTest --info
+# Verified 2026-12-24 22:41 IST
+JAVA_HOME="C:\Program Files\Android\Android Studio\jbr" .\gradlew.bat :app:testDebugUnitTest :app:assembleRelease --no-daemon
+# Result: BUILD SUCCESSFUL (app/build/outputs/apk/release/app-release.apk — 166.43 MB)
 
 # Run instrumentation tests
 ./gradlew :app:connectedDebugAndroidTest --info
-
-# Build release APK
-./gradlew :app:assembleRelease
 ```
